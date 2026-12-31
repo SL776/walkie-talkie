@@ -44,9 +44,22 @@ static walkie_role_t s_role;
 static uint8_t s_menu_sel;
 static volatile uint8_t s_audio_mode = AUDIO_IDLE;
 
+// EVA / NERV 配色
+#define EVA_BG       0x0b0e0b
+#define EVA_PANEL    0x131a10
+#define EVA_LINE     0x2c3a22
+#define EVA_GREEN    0xc9f22e
+#define EVA_GREEN_DIM 0x6d7d4a
+#define EVA_ORANGE   0xff7a1a
+#define EVA_RED      0xff3322
+#define EVA_AMBER    0xffb020
+#define EVA_GRAY     0x73806a
+
 static lv_obj_t *s_bat;
 static lv_obj_t *s_status;
 static lv_obj_t *s_hint;
+static lv_obj_t *s_opt[2];
+static lv_obj_t *s_opt_text[2];
 
 static int16_t s_tx_buf[WALKIE_AUDIO_SAMPLES];
 
@@ -74,6 +87,49 @@ static lv_obj_t *make_label(lv_obj_t *scr, int32_t x, int32_t y, int32_t w,
     return l;
 }
 
+static lv_obj_t *make_panel(lv_obj_t *scr, int32_t x, int32_t y, int32_t w,
+                           int32_t h)
+{
+    lv_obj_t *p = lv_obj_create(scr);
+    lv_obj_set_pos(p, x, y);
+    lv_obj_set_size(p, w, h);
+    lv_obj_set_style_radius(p, 6, 0);
+    lv_obj_set_style_border_width(p, 1, 0);
+    lv_obj_set_style_border_color(p, lv_color_hex(EVA_LINE), 0);
+    lv_obj_set_style_border_opa(p, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(p, lv_color_hex(EVA_PANEL), 0);
+    lv_obj_set_style_bg_opa(p, LV_OPA_30, 0);
+    lv_obj_set_style_pad_all(p, 0, 0);
+    lv_obj_set_style_shadow_width(p, 0, 0);
+    return p;
+}
+
+// 选中卡片:亮绿描边 + 浅绿底 + 高亮字;未选中:暗线 + 灰绿字。
+static void style_option(uint8_t idx, bool selected)
+{
+    lv_obj_t *p = s_opt[idx];
+    lv_obj_t *t = s_opt_text[idx];
+    if (p == NULL || t == NULL) return;
+
+    if (selected) {
+        lv_obj_set_style_border_width(p, 2, 0);
+        lv_obj_set_style_border_color(p, lv_color_hex(EVA_GREEN), 0);
+        lv_obj_set_style_bg_color(p, lv_color_hex(0x1c2812), 0);
+        lv_obj_set_style_bg_opa(p, LV_OPA_COVER, 0);
+        lv_obj_set_style_outline_width(p, 2, 0);
+        lv_obj_set_style_outline_color(p, lv_color_hex(EVA_GREEN), 0);
+        lv_obj_set_style_outline_opa(p, LV_OPA_50, 0);
+        lv_obj_set_style_text_color(t, lv_color_hex(EVA_GREEN), 0);
+    } else {
+        lv_obj_set_style_border_width(p, 1, 0);
+        lv_obj_set_style_border_color(p, lv_color_hex(EVA_LINE), 0);
+        lv_obj_set_style_bg_color(p, lv_color_hex(EVA_PANEL), 0);
+        lv_obj_set_style_bg_opa(p, LV_OPA_30, 0);
+        lv_obj_set_style_outline_width(p, 0, 0);
+        lv_obj_set_style_text_color(t, lv_color_hex(EVA_GREEN_DIM), 0);
+    }
+}
+
 static void set_status(const char *text)
 {
     if (s_status == NULL) return;
@@ -85,29 +141,38 @@ static void show_menu(uint8_t sel)
     if (!bsp_lvgl_lock(500)) return;
 
     lv_obj_t *scr = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr, lv_color_hex(0x12161f), 0);
+    lv_obj_set_style_bg_color(scr, lv_color_hex(EVA_BG), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
 
-    s_bat = make_label(scr, 190, 6, 44, 18, lv_color_hex(0x8a94a3),
+    s_bat = make_label(scr, 186, 6, 48, 18, lv_color_hex(EVA_GRAY),
                         LV_TEXT_ALIGN_RIGHT);
     refresh_battery();
 
-    lv_obj_t *title = make_label(scr, 0, 34, 240, 30, lv_color_hex(0xf2f5f7),
+    lv_obj_t *title = make_label(scr, 0, 26, 240, 30, lv_color_hex(EVA_ORANGE),
                                  LV_TEXT_ALIGN_CENTER);
     lv_obj_set_style_text_font(title, &lv_font_montserrat_20, 0);
     lv_label_set_text(title, "WALKIE TALKIE");
 
-    lv_color_t host = lv_color_hex(sel == 0 ? 0x4fd1c5 : 0x8a94a3);
-    lv_obj_t *h = make_label(scr, 24, 110, 192, 32, host, LV_TEXT_ALIGN_CENTER);
-    lv_label_set_text(h, "1  Host: open hotspot");
+    lv_obj_t *sub = make_label(scr, 0, 60, 240, 18, lv_color_hex(EVA_GRAY),
+                               LV_TEXT_ALIGN_CENTER);
+    lv_label_set_text(sub, "NERV COMM / HALF-DUPLEX");
 
-    lv_color_t guest = lv_color_hex(sel == 1 ? 0x4fd1c5 : 0x8a94a3);
-    lv_obj_t *g = make_label(scr, 24, 160, 192, 32, guest, LV_TEXT_ALIGN_CENTER);
-    lv_label_set_text(g, "2  Guest: join host");
+    s_opt[0] = make_panel(scr, 24, 104, 192, 52);
+    s_opt_text[0] = lv_label_create(s_opt[0]);
+    lv_obj_center(s_opt_text[0]);
+    lv_label_set_text(s_opt_text[0], "HOST - OPEN HOTSPOT");
 
-    s_hint = make_label(scr, 0, 272, 240, 20, lv_color_hex(0x8a94a3),
+    s_opt[1] = make_panel(scr, 24, 172, 192, 52);
+    s_opt_text[1] = lv_label_create(s_opt[1]);
+    lv_obj_center(s_opt_text[1]);
+    lv_label_set_text(s_opt_text[1], "GUEST - JOIN HOST");
+
+    style_option(0, sel == 0);
+    style_option(1, sel == 1);
+
+    s_hint = make_label(scr, 0, 276, 240, 20, lv_color_hex(EVA_GRAY),
                         LV_TEXT_ALIGN_CENTER);
-    lv_label_set_text(s_hint, "Up/Down select, OK confirm");
+    lv_label_set_text(s_hint, "UP / DOWN SELECT   OK CONFIRM");
 
     lv_screen_load(scr);
     bsp_lvgl_unlock();
@@ -118,25 +183,30 @@ static void show_wait(const char *text)
     if (!bsp_lvgl_lock(500)) return;
 
     lv_obj_t *scr = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr, lv_color_hex(0x12161f), 0);
+    lv_obj_set_style_bg_color(scr, lv_color_hex(EVA_BG), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
 
-    s_bat = make_label(scr, 190, 6, 44, 18, lv_color_hex(0x8a94a3),
+    s_bat = make_label(scr, 186, 6, 48, 18, lv_color_hex(EVA_GRAY),
                        LV_TEXT_ALIGN_RIGHT);
     refresh_battery();
 
-    lv_obj_t *title = make_label(scr, 0, 34, 240, 30, lv_color_hex(0xf2f5f7),
+    lv_obj_t *title = make_label(scr, 0, 34, 240, 30, lv_color_hex(EVA_ORANGE),
                                  LV_TEXT_ALIGN_CENTER);
     lv_obj_set_style_text_font(title, &lv_font_montserrat_20, 0);
     lv_label_set_text(title, "WALKIE TALKIE");
 
-    s_status = make_label(scr, 12, 150, 216, 30, lv_color_hex(0xffb020),
-                          LV_TEXT_ALIGN_CENTER);
+    lv_obj_t *panel = make_panel(scr, 16, 140, 208, 44);
+    lv_obj_set_style_border_color(panel, lv_color_hex(EVA_AMBER), 0);
+    lv_obj_set_style_border_width(panel, 2, 0);
+    lv_obj_set_style_bg_color(panel, lv_color_hex(0x1a1608), 0);
+    s_status = lv_label_create(panel);
+    lv_obj_center(s_status);
+    lv_obj_set_style_text_color(s_status, lv_color_hex(EVA_AMBER), 0);
     lv_label_set_text(s_status, text);
 
-    s_hint = make_label(scr, 0, 272, 240, 20, lv_color_hex(0x8a94a3),
+    s_hint = make_label(scr, 0, 272, 240, 20, lv_color_hex(EVA_GRAY),
                         LV_TEXT_ALIGN_CENTER);
-    lv_label_set_text(s_hint, "Long OK: back to menu");
+    lv_label_set_text(s_hint, "LONG OK: BACK TO MENU");
 
     lv_screen_load(scr);
     bsp_lvgl_unlock();
@@ -147,25 +217,30 @@ static void show_call(void)
     if (!bsp_lvgl_lock(500)) return;
 
     lv_obj_t *scr = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(scr, lv_color_hex(0x12161f), 0);
+    lv_obj_set_style_bg_color(scr, lv_color_hex(EVA_BG), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
 
-    s_bat = make_label(scr, 190, 6, 44, 18, lv_color_hex(0x8a94a3),
+    s_bat = make_label(scr, 186, 6, 48, 18, lv_color_hex(EVA_GRAY),
                        LV_TEXT_ALIGN_RIGHT);
     refresh_battery();
 
-    lv_obj_t *title = make_label(scr, 0, 34, 240, 24, lv_color_hex(0xf2f5f7),
+    lv_obj_t *title = make_label(scr, 0, 34, 240, 24, lv_color_hex(EVA_ORANGE),
                                  LV_TEXT_ALIGN_CENTER);
     lv_obj_set_style_text_font(title, &lv_font_montserrat_20, 0);
     lv_label_set_text(title, "WALKIE TALKIE");
 
-    s_status = make_label(scr, 0, 120, 240, 30, lv_color_hex(0x4fd1c5),
-                           LV_TEXT_ALIGN_CENTER);
-    lv_label_set_text(s_status, "Listening");
+    lv_obj_t *panel = make_panel(scr, 16, 120, 208, 48);
+    lv_obj_set_style_border_color(panel, lv_color_hex(EVA_GREEN), 0);
+    lv_obj_set_style_border_width(panel, 2, 0);
+    lv_obj_set_style_bg_color(panel, lv_color_hex(0x14200f), 0);
+    s_status = lv_label_create(panel);
+    lv_obj_center(s_status);
+    lv_obj_set_style_text_color(s_status, lv_color_hex(EVA_GREEN), 0);
+    lv_label_set_text(s_status, "LISTENING");
 
-    s_hint = make_label(scr, 0, 272, 240, 20, lv_color_hex(0x8a94a3),
+    s_hint = make_label(scr, 0, 272, 240, 20, lv_color_hex(EVA_GRAY),
                         LV_TEXT_ALIGN_CENTER);
-    lv_label_set_text(s_hint, "Hold OK to talk  /  Double OK to leave");
+    lv_label_set_text(s_hint, "HOLD OK TO TALK / DOUBLE OK LEAVE");
 
     lv_screen_load(scr);
     bsp_lvgl_unlock();
@@ -271,13 +346,19 @@ static void handle_input(const input_event_t *in)
         if (in->ev == BSP_BTN_PRESS) {
             set_audio_mode(AUDIO_TX);
             if (bsp_lvgl_lock(250)) {
-                set_status("Talking");
+                set_status("TALKING");
+                if (s_status != NULL) {
+                    lv_obj_set_style_text_color(s_status, lv_color_hex(EVA_RED), 0);
+                }
                 bsp_lvgl_unlock();
             }
         } else if (in->ev == BSP_BTN_RELEASE) {
             set_audio_mode(AUDIO_RX);
             if (bsp_lvgl_lock(250)) {
-                set_status("Listening");
+                set_status("LISTENING");
+                if (s_status != NULL) {
+                    lv_obj_set_style_text_color(s_status, lv_color_hex(EVA_GREEN), 0);
+                }
                 bsp_lvgl_unlock();
             }
         } else if (in->ev == BSP_BTN_DOUBLE) {
