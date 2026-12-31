@@ -209,25 +209,29 @@ static void show_menu(uint8_t sel)
 
     s_opt[0] = make_panel(scr, 24, 112, 192, 56);
     lv_obj_t *no0 = lv_label_create(s_opt[0]);
-    lv_obj_set_pos(no0, 12, 8, 24, 16);
+    lv_obj_set_pos(no0, 12, 8);
+    lv_obj_set_size(no0, 24, 16);
     lv_obj_set_style_text_color(no0, lv_color_hex(HUD_GRAY), 0);
     lv_label_set_text(no0, "01");
     s_opt_text[0] = lv_label_create(s_opt[0]);
     lv_obj_center(s_opt_text[0]);
     lv_label_set_text(s_opt_text[0], "HOST - OPEN HOTSPOT");
     s_opt_mark[0] = lv_label_create(s_opt[0]);
-    lv_obj_set_pos(s_opt_mark[0], 166, 20, 20, 16);
+    lv_obj_set_pos(s_opt_mark[0], 166, 20);
+    lv_obj_set_size(s_opt_mark[0], 20, 16);
 
     s_opt[1] = make_panel(scr, 24, 180, 192, 56);
     lv_obj_t *no1 = lv_label_create(s_opt[1]);
-    lv_obj_set_pos(no1, 12, 8, 24, 16);
+    lv_obj_set_pos(no1, 12, 8);
+    lv_obj_set_size(no1, 24, 16);
     lv_obj_set_style_text_color(no1, lv_color_hex(HUD_GRAY), 0);
     lv_label_set_text(no1, "02");
     s_opt_text[1] = lv_label_create(s_opt[1]);
     lv_obj_center(s_opt_text[1]);
     lv_label_set_text(s_opt_text[1], "GUEST - JOIN HOST");
     s_opt_mark[1] = lv_label_create(s_opt[1]);
-    lv_obj_set_pos(s_opt_mark[1], 166, 20, 20, 16);
+    lv_obj_set_pos(s_opt_mark[1], 166, 20);
+    lv_obj_set_size(s_opt_mark[1], 20, 16);
 
     style_option(0, sel == 0);
     style_option(1, sel == 1);
