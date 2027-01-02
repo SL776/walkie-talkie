@@ -57,6 +57,23 @@ static volatile uint8_t s_audio_mode = AUDIO_IDLE;
 #define HUD_AMBER    0xffb020
 #define HUD_GRAY     0x708088
 
+#define BG_PARTICLES 20
+#define EQ_BARS      12
+
+static lv_obj_t *s_scr;
+static lv_timer_t *s_anim_timer;
+static lv_obj_t *s_scan;
+static lv_obj_t *s_part[BG_PARTICLES];
+static lv_obj_t *s_bar[EQ_BARS];
+
+static int32_t s_part_y[BG_PARTICLES];
+static uint8_t s_part_speed[BG_PARTICLES];
+static int32_t s_eq_base = 260;
+static int32_t s_eq_max_h = 24;
+static uint32_t s_bg_tick_count;
+static uint32_t s_bar_color = HUD_CYAN_DIM;
+static volatile int s_audio_level;
+
 static lv_obj_t *s_bat;
 static lv_obj_t *s_status;
 static lv_obj_t *s_hint;
@@ -116,7 +133,7 @@ static lv_obj_t *make_panel(lv_obj_t *scr, int32_t x, int32_t y, int32_t w,
     lv_obj_set_style_border_color(p, lv_color_hex(HUD_LINE), 0);
     lv_obj_set_style_border_opa(p, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(p, lv_color_hex(HUD_PANEL), 0);
-    lv_obj_set_style_bg_opa(p, LV_OPA_40, 0);
+    lv_obj_set_style_bg_opa(p, LV_OPA_80, 0);
     lv_obj_set_style_pad_all(p, 0, 0);
     lv_obj_set_style_shadow_width(p, 0, 0);
     return p;
@@ -162,7 +179,7 @@ static void style_option(uint8_t idx, bool selected)
         lv_obj_set_style_border_width(p, 1, 0);
         lv_obj_set_style_border_color(p, lv_color_hex(HUD_LINE), 0);
         lv_obj_set_style_bg_color(p, lv_color_hex(HUD_PANEL), 0);
-        lv_obj_set_style_bg_opa(p, LV_OPA_40, 0);
+        lv_obj_set_style_bg_opa(p, LV_OPA_80, 0);
         lv_obj_set_style_outline_width(p, 0, 0);
         lv_obj_set_style_text_color(t, lv_color_hex(HUD_GREEN_DIM), 0);
         if (m != NULL) {
@@ -178,6 +195,120 @@ static void set_status(const char *text)
     lv_label_set_text(s_status, text);
 }
 
+// ---------- 动态科幻背景 ----------
+// 背景由小元素组成:暗网格 + 20 个下落数据粒子 + 一条循环扫描光带 + 12 根频谱条。
+// 频谱条在菜单/等待时缓慢起伏;通话时读真实麦克风/接收音频能量,说话变橙红、收听变绿。
+// 所有更新都放在 LVGL 定时器回调里(LVGL 任务内执行),小面积重绘,不抢音频和 Wi-Fi。
+
+static void bg_tick(lv_timer_t *timer)
+{
+    (void)timer;
+    s_bg_tick_count++;
+
+    if (s_scan != NULL) {
+        int32_t scan_y = 8 + (int32_t)((s_bg_tick_count * 4u) % 298u);
+        lv_obj_set_pos(s_scan, 4, scan_y);
+    }
+
+    for (int i = 0; i < BG_PARTICLES; i++) {
+        if (s_part[i] == NULL) continue;
+        s_part_y[i] += s_part_speed[i];
+        if (s_part_y[i] > 306) s_part_y[i] = 6;
+        int32_t px = 10 + (int32_t)((i * 53) % 220);
+        lv_obj_set_pos(s_part[i], px, s_part_y[i]);
+    }
+
+    if (s_audio_level > 5) {
+        s_audio_level -= 5;
+    } else {
+        s_audio_level = 0;
+    }
+
+    uint32_t color = HUD_CYAN_DIM;
+    if (s_state == APP_CONNECTED && s_audio_level > 10) {
+        if (s_audio_mode == AUDIO_TX) color = HUD_ORANGE;
+        else if (s_audio_mode == AUDIO_RX) color = HUD_GREEN;
+    }
+
+    for (int i = 0; i < EQ_BARS; i++) {
+        if (s_bar[i] == NULL) continue;
+        int32_t h;
+        if (s_audio_level > 8) {
+            uint32_t var = ((s_bg_tick_count * 7u + (uint32_t)i * 13u) ^
+                            (s_bg_tick_count >> 1)) % 11u;
+            h = 4 + ((s_audio_level + (int32_t)var * 2) * s_eq_max_h) / 140;
+        } else {
+            h = 3 + (int32_t)((s_bg_tick_count * 2u + (uint32_t)i * 5u) % 9u);
+        }
+        if (h > s_eq_max_h) h = s_eq_max_h;
+        if (h < 3) h = 3;
+
+        if (color != s_bar_color) {
+            lv_obj_set_style_bg_color(s_bar[i], lv_color_hex(color), 0);
+        }
+        lv_obj_set_pos(s_bar[i], 30 + i * 15, s_eq_base - h);
+        lv_obj_set_size(s_bar[i], 10, h);
+    }
+    s_bar_color = color;
+}
+
+static void build_bg(lv_obj_t *scr, int32_t eq_base, int32_t max_h)
+{
+    s_eq_base = eq_base;
+    s_eq_max_h = max_h;
+    s_bg_tick_count = 0;
+    s_bar_color = 0xffffffffu;
+    s_audio_level = 0;
+
+    // 暗网格,放在最底层,只画一次。
+    for (int x = 48; x <= 192; x += 48) {
+        make_rect(scr, x, 8, 1, 300, 0x0f1a1e, LV_OPA_COVER);
+    }
+    for (int y = 80; y <= 240; y += 80) {
+        make_rect(scr, 8, y, 224, 1, 0x0f1a1e, LV_OPA_COVER);
+    }
+
+    // 数据粒子。
+    for (int i = 0; i < BG_PARTICLES; i++) {
+        int32_t px = 10 + (int32_t)((i * 53) % 220);
+        int32_t py = (int32_t)((i * 67) % 300 + 4);
+        uint32_t c = (i % 2 == 0) ? 0x2b5a63 : 0x3a5428;
+        s_part[i] = make_rect(scr, px, py, 3, 3, c, LV_OPA_80);
+        s_part_y[i] = py;
+        s_part_speed[i] = (uint8_t)(1 + (i % 3));
+    }
+
+    // 扫描光带。
+    s_scan = make_rect(scr, 4, 10, 232, 2, HUD_CYAN, LV_OPA_20);
+
+    // 四角装饰短线。
+    make_rect(scr, 6, 6, 14, 2, HUD_ORANGE, LV_OPA_COVER);
+    make_rect(scr, 220, 6, 14, 2, HUD_ORANGE, LV_OPA_COVER);
+    make_rect(scr, 6, 310, 14, 2, HUD_CYAN, LV_OPA_COVER);
+    make_rect(scr, 220, 310, 14, 2, HUD_CYAN, LV_OPA_COVER);
+
+    // 频谱底线与 12 根条。
+    make_rect(scr, 26, eq_base + 1, 188, 1, HUD_LINE, LV_OPA_COVER);
+    for (int i = 0; i < EQ_BARS; i++) {
+        s_bar[i] = make_rect(scr, 30 + i * 15, eq_base - 4, 10, 4,
+                             HUD_CYAN_DIM, LV_OPA_70);
+    }
+}
+
+static void screen_finish(lv_obj_t *scr)
+{
+    if (s_anim_timer != NULL) {
+        lv_timer_delete(s_anim_timer);
+        s_anim_timer = NULL;
+    }
+    lv_screen_load(scr);
+    if (s_scr != NULL && s_scr != scr) {
+        lv_obj_delete(s_scr);
+    }
+    s_scr = scr;
+    s_anim_timer = lv_timer_create(bg_tick, 100, NULL);
+}
+
 static void show_menu(uint8_t sel)
 {
     if (!bsp_lvgl_lock(500)) return;
@@ -186,6 +317,7 @@ static void show_menu(uint8_t sel)
     lv_obj_set_style_bg_color(scr, lv_color_hex(HUD_BG), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
 
+    build_bg(scr, 262, 24);
     make_frame(scr);
 
     lv_obj_t *head = make_label(scr, 16, 14, 120, 16, lv_color_hex(HUD_CYAN),
@@ -196,20 +328,20 @@ static void show_menu(uint8_t sel)
                         LV_TEXT_ALIGN_RIGHT);
     refresh_battery();
 
-    lv_obj_t *title = make_label(scr, 0, 34, 240, 30, lv_color_hex(HUD_ORANGE),
+    lv_obj_t *title = make_label(scr, 0, 32, 240, 30, lv_color_hex(HUD_ORANGE),
                                  LV_TEXT_ALIGN_CENTER);
     lv_obj_set_style_text_font(title, &lv_font_montserrat_20, 0);
     lv_label_set_text(title, "WALKIE TALKIE");
 
-    make_rect(scr, 24, 72, 192, 1, HUD_CYAN_DIM, LV_OPA_COVER);
+    make_rect(scr, 24, 68, 192, 1, HUD_CYAN_DIM, LV_OPA_COVER);
 
-    lv_obj_t *sub = make_label(scr, 0, 80, 240, 16, lv_color_hex(HUD_GRAY),
+    lv_obj_t *sub = make_label(scr, 0, 74, 240, 16, lv_color_hex(HUD_GRAY),
                                LV_TEXT_ALIGN_CENTER);
     lv_label_set_text(sub, "HALF-DUPLEX PTT LINK");
 
-    s_opt[0] = make_panel(scr, 24, 112, 192, 56);
+    s_opt[0] = make_panel(scr, 24, 98, 192, 52);
     lv_obj_t *no0 = lv_label_create(s_opt[0]);
-    lv_obj_set_pos(no0, 12, 8);
+    lv_obj_set_pos(no0, 12, 6);
     lv_obj_set_size(no0, 24, 16);
     lv_obj_set_style_text_color(no0, lv_color_hex(HUD_GRAY), 0);
     lv_label_set_text(no0, "01");
@@ -217,12 +349,12 @@ static void show_menu(uint8_t sel)
     lv_obj_center(s_opt_text[0]);
     lv_label_set_text(s_opt_text[0], "HOST - OPEN HOTSPOT");
     s_opt_mark[0] = lv_label_create(s_opt[0]);
-    lv_obj_set_pos(s_opt_mark[0], 166, 20);
+    lv_obj_set_pos(s_opt_mark[0], 166, 18);
     lv_obj_set_size(s_opt_mark[0], 20, 16);
 
-    s_opt[1] = make_panel(scr, 24, 180, 192, 56);
+    s_opt[1] = make_panel(scr, 24, 158, 192, 52);
     lv_obj_t *no1 = lv_label_create(s_opt[1]);
-    lv_obj_set_pos(no1, 12, 8);
+    lv_obj_set_pos(no1, 12, 6);
     lv_obj_set_size(no1, 24, 16);
     lv_obj_set_style_text_color(no1, lv_color_hex(HUD_GRAY), 0);
     lv_label_set_text(no1, "02");
@@ -230,24 +362,24 @@ static void show_menu(uint8_t sel)
     lv_obj_center(s_opt_text[1]);
     lv_label_set_text(s_opt_text[1], "GUEST - JOIN HOST");
     s_opt_mark[1] = lv_label_create(s_opt[1]);
-    lv_obj_set_pos(s_opt_mark[1], 166, 20);
+    lv_obj_set_pos(s_opt_mark[1], 166, 18);
     lv_obj_set_size(s_opt_mark[1], 20, 16);
 
     style_option(0, sel == 0);
     style_option(1, sel == 1);
 
-    lv_obj_t *ch = make_label(scr, 16, 246, 90, 16, lv_color_hex(HUD_GRAY),
+    lv_obj_t *ch = make_label(scr, 16, 216, 90, 16, lv_color_hex(HUD_GRAY),
                               LV_TEXT_ALIGN_LEFT);
     lv_label_set_text(ch, "CH-06");
-    lv_obj_t *port = make_label(scr, 134, 246, 90, 16, lv_color_hex(HUD_GRAY),
+    lv_obj_t *port = make_label(scr, 134, 216, 90, 16, lv_color_hex(HUD_GRAY),
                                 LV_TEXT_ALIGN_RIGHT);
     lv_label_set_text(port, "TCP 3333");
 
-    s_hint = make_label(scr, 0, 276, 240, 20, lv_color_hex(HUD_GRAY),
+    s_hint = make_label(scr, 0, 278, 240, 20, lv_color_hex(HUD_GRAY),
                         LV_TEXT_ALIGN_CENTER);
     lv_label_set_text(s_hint, "UP / DOWN SELECT   OK CONFIRM");
 
-    lv_screen_load(scr);
+    screen_finish(scr);
     bsp_lvgl_unlock();
 }
 
@@ -259,6 +391,7 @@ static void show_wait(const char *text)
     lv_obj_set_style_bg_color(scr, lv_color_hex(HUD_BG), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
 
+    build_bg(scr, 258, 30);
     make_frame(scr);
 
     lv_obj_t *head = make_label(scr, 16, 14, 120, 16, lv_color_hex(HUD_CYAN),
@@ -275,7 +408,7 @@ static void show_wait(const char *text)
 
     make_rect(scr, 24, 72, 192, 1, HUD_CYAN_DIM, LV_OPA_COVER);
 
-    lv_obj_t *panel = make_panel(scr, 16, 136, 208, 52);
+    lv_obj_t *panel = make_panel(scr, 16, 112, 208, 52);
     lv_obj_set_style_border_color(panel, lv_color_hex(HUD_AMBER), 0);
     lv_obj_set_style_border_width(panel, 2, 0);
     lv_obj_set_style_bg_color(panel, lv_color_hex(0x1a1608), 0);
@@ -284,15 +417,15 @@ static void show_wait(const char *text)
     lv_obj_set_style_text_color(s_status, lv_color_hex(HUD_AMBER), 0);
     lv_label_set_text(s_status, text);
 
-    lv_obj_t *code = make_label(scr, 0, 204, 240, 16, lv_color_hex(HUD_GRAY),
+    lv_obj_t *code = make_label(scr, 0, 180, 240, 16, lv_color_hex(HUD_GRAY),
                                 LV_TEXT_ALIGN_CENTER);
     lv_label_set_text(code, "CODE:102 // STANDBY");
 
-    s_hint = make_label(scr, 0, 272, 240, 20, lv_color_hex(HUD_GRAY),
+    s_hint = make_label(scr, 0, 278, 240, 20, lv_color_hex(HUD_GRAY),
                         LV_TEXT_ALIGN_CENTER);
     lv_label_set_text(s_hint, "LONG OK: BACK TO MENU");
 
-    lv_screen_load(scr);
+    screen_finish(scr);
     bsp_lvgl_unlock();
 }
 
@@ -304,6 +437,7 @@ static void show_call(void)
     lv_obj_set_style_bg_color(scr, lv_color_hex(HUD_BG), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
 
+    build_bg(scr, 250, 56);
     make_frame(scr);
 
     lv_obj_t *head = make_label(scr, 16, 14, 120, 16, lv_color_hex(HUD_CYAN),
@@ -313,14 +447,14 @@ static void show_call(void)
                        LV_TEXT_ALIGN_RIGHT);
     refresh_battery();
 
-    lv_obj_t *title = make_label(scr, 0, 34, 240, 24, lv_color_hex(HUD_ORANGE),
+    lv_obj_t *title = make_label(scr, 0, 32, 240, 24, lv_color_hex(HUD_ORANGE),
                                  LV_TEXT_ALIGN_CENTER);
     lv_obj_set_style_text_font(title, &lv_font_montserrat_20, 0);
     lv_label_set_text(title, "WALKIE TALKIE");
 
-    make_rect(scr, 24, 72, 192, 1, HUD_CYAN_DIM, LV_OPA_COVER);
+    make_rect(scr, 24, 68, 192, 1, HUD_CYAN_DIM, LV_OPA_COVER);
 
-    lv_obj_t *panel = make_panel(scr, 16, 120, 208, 56);
+    lv_obj_t *panel = make_panel(scr, 16, 96, 208, 56);
     lv_obj_set_style_border_color(panel, lv_color_hex(HUD_GREEN), 0);
     lv_obj_set_style_border_width(panel, 2, 0);
     lv_obj_set_style_bg_color(panel, lv_color_hex(0x14200f), 0);
@@ -329,15 +463,15 @@ static void show_call(void)
     lv_obj_set_style_text_color(s_status, lv_color_hex(HUD_GREEN), 0);
     lv_label_set_text(s_status, "LISTENING");
 
-    lv_obj_t *code = make_label(scr, 0, 196, 240, 16, lv_color_hex(HUD_GRAY),
+    lv_obj_t *code = make_label(scr, 0, 164, 240, 16, lv_color_hex(HUD_GRAY),
                                 LV_TEXT_ALIGN_CENTER);
     lv_label_set_text(code, "PTT CH-06 // TCP 3333");
 
-    s_hint = make_label(scr, 0, 272, 240, 20, lv_color_hex(HUD_GRAY),
+    s_hint = make_label(scr, 0, 278, 240, 20, lv_color_hex(HUD_GRAY),
                         LV_TEXT_ALIGN_CENTER);
     lv_label_set_text(s_hint, "HOLD OK TO TALK / DOUBLE OK LEAVE");
 
-    lv_screen_load(scr);
+    screen_finish(scr);
     bsp_lvgl_unlock();
 }
 
@@ -415,12 +549,17 @@ static void handle_input(const input_event_t *in)
 {
     if (s_state == APP_MENU) {
         if (in->ev == BSP_BTN_CLICK) {
-            if (in->btn == BSP_BTN_UP) {
-                s_menu_sel = 0;
-                show_menu(s_menu_sel);
-            } else if (in->btn == BSP_BTN_DOWN) {
-                s_menu_sel = 1;
-                show_menu(s_menu_sel);
+            if (in->btn == BSP_BTN_UP || in->btn == BSP_BTN_DOWN) {
+                uint8_t next = (in->btn == BSP_BTN_UP) ? 0 : 1;
+                if (next != s_menu_sel) {
+                    s_menu_sel = next;
+                    // 只改选中卡片样式,不重建屏幕,背景动画连续不闪屏。
+                    if (bsp_lvgl_lock(250)) {
+                        style_option(0, s_menu_sel == 0);
+                        style_option(1, s_menu_sel == 1);
+                        bsp_lvgl_unlock();
+                    }
+                }
             } else if (in->btn == BSP_BTN_OK) {
                 s_role = (s_menu_sel == 0) ? WALKIE_ROLE_HOST : WALKIE_ROLE_GUEST;
                 start_link();
@@ -465,6 +604,22 @@ static void handle_input(const input_event_t *in)
 
 // ---------- 音频任务 ----------
 
+static int pcm_energy_level(const uint8_t *pcm, uint16_t bytes)
+{
+    uint16_t samples = bytes / 2u;
+    if (samples == 0) return 0;
+    uint32_t sum = 0;
+    for (uint16_t i = 0; i < samples; i++) {
+        int16_t v = (int16_t)((uint16_t)pcm[i * 2] |
+                              ((uint16_t)pcm[i * 2 + 1] << 8));
+        int32_t a = (v < 0) ? -(int32_t)v : (int32_t)v;
+        sum += (uint32_t)a;
+    }
+    uint32_t avg = sum / samples;
+    uint32_t lvl = avg / 45u;
+    return (lvl > 100u) ? 100 : (int)lvl;
+}
+
 static void audio_task(void *arg)
 {
     (void)arg;
@@ -473,11 +628,14 @@ static void audio_task(void *arg)
     while (true) {
         if (s_audio_mode == AUDIO_TX) {
             if (bsp_audio_read(s_tx_buf, sizeof(s_tx_buf)) == ESP_OK) {
+                s_audio_level = pcm_energy_level((const uint8_t *)s_tx_buf,
+                                                 sizeof(s_tx_buf));
                 walkie_link_send_audio((const uint8_t *)s_tx_buf,
                                        sizeof(s_tx_buf));
             }
         } else if (s_audio_mode == AUDIO_RX) {
             if (xQueueReceive(s_rx_q, &ev, pdMS_TO_TICKS(20)) == pdTRUE) {
+                s_audio_level = pcm_energy_level(ev.audio, ev.audio_len);
                 bsp_audio_write(ev.audio, ev.audio_len);
             }
         } else {
