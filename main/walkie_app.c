@@ -13,6 +13,9 @@
 #include <stdio.h>
 #include <string.h>
 
+LV_FONT_DECLARE(app_font_16);
+LV_FONT_DECLARE(app_font_24);
+
 #define TAG "walkie_app"
 
 #define SAMPLE_RATE 16000
@@ -102,6 +105,7 @@ static lv_obj_t *make_label(lv_obj_t *scr, int32_t x, int32_t y, int32_t w,
     lv_obj_t *l = lv_label_create(scr);
     lv_obj_set_pos(l, x, y);
     lv_obj_set_size(l, w, h);
+    lv_obj_set_style_text_font(l, &app_font_16, 0);
     lv_obj_set_style_text_color(l, color, 0);
     lv_obj_set_style_text_align(l, align, 0);
     return l;
@@ -309,6 +313,24 @@ static void screen_finish(lv_obj_t *scr)
     s_anim_timer = lv_timer_create(bg_tick, 100, NULL);
 }
 
+static lv_obj_t *make_card_text(lv_obj_t *card, const char *text)
+{
+    lv_obj_t *l = lv_label_create(card);
+    lv_obj_set_style_text_font(l, &app_font_16, 0);
+    lv_obj_center(l);
+    lv_label_set_text(l, text);
+    return l;
+}
+
+static void make_card_no(lv_obj_t *card, const char *no)
+{
+    lv_obj_t *l = lv_label_create(card);
+    lv_obj_set_pos(l, 10, 4);
+    lv_obj_set_style_text_font(l, &app_font_16, 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(HUD_GRAY), 0);
+    lv_label_set_text(l, no);
+}
+
 static void show_menu(uint8_t sel)
 {
     if (!bsp_lvgl_lock(500)) return;
@@ -317,67 +339,56 @@ static void show_menu(uint8_t sel)
     lv_obj_set_style_bg_color(scr, lv_color_hex(HUD_BG), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
 
-    build_bg(scr, 262, 24);
+    build_bg(scr, 268, 20);
     make_frame(scr);
 
-    lv_obj_t *head = make_label(scr, 16, 14, 120, 16, lv_color_hex(HUD_CYAN),
+    lv_obj_t *head = make_label(scr, 16, 10, 140, 22, lv_color_hex(HUD_CYAN),
                                 LV_TEXT_ALIGN_LEFT);
     lv_label_set_text(head, "NERV COMM // 01");
 
-    s_bat = make_label(scr, 186, 14, 48, 16, lv_color_hex(HUD_GRAY),
+    s_bat = make_label(scr, 186, 10, 48, 22, lv_color_hex(HUD_GRAY),
                         LV_TEXT_ALIGN_RIGHT);
     refresh_battery();
 
-    lv_obj_t *title = make_label(scr, 0, 32, 240, 30, lv_color_hex(HUD_ORANGE),
+    lv_obj_t *title = make_label(scr, 0, 30, 240, 32, lv_color_hex(HUD_ORANGE),
                                  LV_TEXT_ALIGN_CENTER);
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_20, 0);
-    lv_label_set_text(title, "WALKIE TALKIE");
+    lv_obj_set_style_text_font(title, &app_font_24, 0);
+    lv_obj_set_style_text_letter_space(title, 6, 0);
+    lv_label_set_text(title, "对讲机");
 
-    make_rect(scr, 24, 68, 192, 1, HUD_CYAN_DIM, LV_OPA_COVER);
+    make_rect(scr, 24, 70, 192, 1, HUD_CYAN_DIM, LV_OPA_COVER);
 
-    lv_obj_t *sub = make_label(scr, 0, 74, 240, 16, lv_color_hex(HUD_GRAY),
+    lv_obj_t *sub = make_label(scr, 0, 76, 240, 22, lv_color_hex(HUD_GRAY),
                                LV_TEXT_ALIGN_CENTER);
-    lv_label_set_text(sub, "HALF-DUPLEX PTT LINK");
+    lv_label_set_text(sub, "半双工语音链路");
 
-    s_opt[0] = make_panel(scr, 24, 98, 192, 52);
-    lv_obj_t *no0 = lv_label_create(s_opt[0]);
-    lv_obj_set_pos(no0, 12, 6);
-    lv_obj_set_size(no0, 24, 16);
-    lv_obj_set_style_text_color(no0, lv_color_hex(HUD_GRAY), 0);
-    lv_label_set_text(no0, "01");
-    s_opt_text[0] = lv_label_create(s_opt[0]);
-    lv_obj_center(s_opt_text[0]);
-    lv_label_set_text(s_opt_text[0], "HOST - OPEN HOTSPOT");
-    s_opt_mark[0] = lv_label_create(s_opt[0]);
-    lv_obj_set_pos(s_opt_mark[0], 166, 18);
-    lv_obj_set_size(s_opt_mark[0], 20, 16);
+    s_opt[0] = make_panel(scr, 24, 104, 192, 52);
+    make_card_no(s_opt[0], "01");
+    s_opt_text[0] = make_card_text(s_opt[0], "主机（开热点）");
+    s_opt_mark[0] = make_label(s_opt[0], 166, 15, 20, 22, lv_color_hex(HUD_GREEN),
+                               LV_TEXT_ALIGN_LEFT);
+    lv_label_set_text(s_opt_mark[0], ">");
 
-    s_opt[1] = make_panel(scr, 24, 158, 192, 52);
-    lv_obj_t *no1 = lv_label_create(s_opt[1]);
-    lv_obj_set_pos(no1, 12, 6);
-    lv_obj_set_size(no1, 24, 16);
-    lv_obj_set_style_text_color(no1, lv_color_hex(HUD_GRAY), 0);
-    lv_label_set_text(no1, "02");
-    s_opt_text[1] = lv_label_create(s_opt[1]);
-    lv_obj_center(s_opt_text[1]);
-    lv_label_set_text(s_opt_text[1], "GUEST - JOIN HOST");
-    s_opt_mark[1] = lv_label_create(s_opt[1]);
-    lv_obj_set_pos(s_opt_mark[1], 166, 18);
-    lv_obj_set_size(s_opt_mark[1], 20, 16);
+    s_opt[1] = make_panel(scr, 24, 164, 192, 52);
+    make_card_no(s_opt[1], "02");
+    s_opt_text[1] = make_card_text(s_opt[1], "客人（连主机）");
+    s_opt_mark[1] = make_label(s_opt[1], 166, 15, 20, 22, lv_color_hex(HUD_GREEN),
+                               LV_TEXT_ALIGN_LEFT);
+    lv_label_set_text(s_opt_mark[1], ">");
 
     style_option(0, sel == 0);
     style_option(1, sel == 1);
 
-    lv_obj_t *ch = make_label(scr, 16, 216, 90, 16, lv_color_hex(HUD_GRAY),
+    lv_obj_t *ch = make_label(scr, 16, 222, 90, 22, lv_color_hex(HUD_GRAY),
                               LV_TEXT_ALIGN_LEFT);
     lv_label_set_text(ch, "CH-06");
-    lv_obj_t *port = make_label(scr, 134, 216, 90, 16, lv_color_hex(HUD_GRAY),
+    lv_obj_t *port = make_label(scr, 134, 222, 90, 22, lv_color_hex(HUD_GRAY),
                                 LV_TEXT_ALIGN_RIGHT);
     lv_label_set_text(port, "TCP 3333");
 
-    s_hint = make_label(scr, 0, 278, 240, 20, lv_color_hex(HUD_GRAY),
+    s_hint = make_label(scr, 0, 278, 240, 22, lv_color_hex(HUD_GRAY),
                         LV_TEXT_ALIGN_CENTER);
-    lv_label_set_text(s_hint, "UP / DOWN SELECT   OK CONFIRM");
+    lv_label_set_text(s_hint, "上下键选择  确定键确认");
 
     screen_finish(scr);
     bsp_lvgl_unlock();
@@ -394,36 +405,38 @@ static void show_wait(const char *text)
     build_bg(scr, 258, 30);
     make_frame(scr);
 
-    lv_obj_t *head = make_label(scr, 16, 14, 120, 16, lv_color_hex(HUD_CYAN),
+    lv_obj_t *head = make_label(scr, 16, 10, 140, 22, lv_color_hex(HUD_CYAN),
                                 LV_TEXT_ALIGN_LEFT);
     lv_label_set_text(head, "NERV COMM // 02");
-    s_bat = make_label(scr, 186, 14, 48, 16, lv_color_hex(HUD_GRAY),
+    s_bat = make_label(scr, 186, 10, 48, 22, lv_color_hex(HUD_GRAY),
                        LV_TEXT_ALIGN_RIGHT);
     refresh_battery();
 
-    lv_obj_t *title = make_label(scr, 0, 34, 240, 30, lv_color_hex(HUD_ORANGE),
+    lv_obj_t *title = make_label(scr, 0, 30, 240, 32, lv_color_hex(HUD_ORANGE),
                                  LV_TEXT_ALIGN_CENTER);
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_20, 0);
-    lv_label_set_text(title, "WALKIE TALKIE");
+    lv_obj_set_style_text_font(title, &app_font_24, 0);
+    lv_obj_set_style_text_letter_space(title, 6, 0);
+    lv_label_set_text(title, "对讲机");
 
-    make_rect(scr, 24, 72, 192, 1, HUD_CYAN_DIM, LV_OPA_COVER);
+    make_rect(scr, 24, 70, 192, 1, HUD_CYAN_DIM, LV_OPA_COVER);
 
-    lv_obj_t *panel = make_panel(scr, 16, 112, 208, 52);
+    lv_obj_t *panel = make_panel(scr, 16, 108, 208, 52);
     lv_obj_set_style_border_color(panel, lv_color_hex(HUD_AMBER), 0);
     lv_obj_set_style_border_width(panel, 2, 0);
     lv_obj_set_style_bg_color(panel, lv_color_hex(0x1a1608), 0);
     s_status = lv_label_create(panel);
+    lv_obj_set_style_text_font(s_status, &app_font_16, 0);
     lv_obj_center(s_status);
     lv_obj_set_style_text_color(s_status, lv_color_hex(HUD_AMBER), 0);
     lv_label_set_text(s_status, text);
 
-    lv_obj_t *code = make_label(scr, 0, 180, 240, 16, lv_color_hex(HUD_GRAY),
+    lv_obj_t *code = make_label(scr, 0, 176, 240, 22, lv_color_hex(HUD_GRAY),
                                 LV_TEXT_ALIGN_CENTER);
-    lv_label_set_text(code, "CODE:102 // STANDBY");
+    lv_label_set_text(code, "CODE:102 // 待机");
 
-    s_hint = make_label(scr, 0, 278, 240, 20, lv_color_hex(HUD_GRAY),
+    s_hint = make_label(scr, 0, 278, 240, 22, lv_color_hex(HUD_GRAY),
                         LV_TEXT_ALIGN_CENTER);
-    lv_label_set_text(s_hint, "LONG OK: BACK TO MENU");
+    lv_label_set_text(s_hint, "长按确定键返回菜单");
 
     screen_finish(scr);
     bsp_lvgl_unlock();
@@ -440,36 +453,38 @@ static void show_call(void)
     build_bg(scr, 250, 56);
     make_frame(scr);
 
-    lv_obj_t *head = make_label(scr, 16, 14, 120, 16, lv_color_hex(HUD_CYAN),
+    lv_obj_t *head = make_label(scr, 16, 10, 140, 22, lv_color_hex(HUD_CYAN),
                                 LV_TEXT_ALIGN_LEFT);
     lv_label_set_text(head, "NERV COMM // 03");
-    s_bat = make_label(scr, 186, 14, 48, 16, lv_color_hex(HUD_GRAY),
+    s_bat = make_label(scr, 186, 10, 48, 22, lv_color_hex(HUD_GRAY),
                        LV_TEXT_ALIGN_RIGHT);
     refresh_battery();
 
-    lv_obj_t *title = make_label(scr, 0, 32, 240, 24, lv_color_hex(HUD_ORANGE),
+    lv_obj_t *title = make_label(scr, 0, 28, 240, 32, lv_color_hex(HUD_ORANGE),
                                  LV_TEXT_ALIGN_CENTER);
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_20, 0);
-    lv_label_set_text(title, "WALKIE TALKIE");
+    lv_obj_set_style_text_font(title, &app_font_24, 0);
+    lv_obj_set_style_text_letter_space(title, 6, 0);
+    lv_label_set_text(title, "对讲机");
 
     make_rect(scr, 24, 68, 192, 1, HUD_CYAN_DIM, LV_OPA_COVER);
 
-    lv_obj_t *panel = make_panel(scr, 16, 96, 208, 56);
+    lv_obj_t *panel = make_panel(scr, 16, 92, 208, 56);
     lv_obj_set_style_border_color(panel, lv_color_hex(HUD_GREEN), 0);
     lv_obj_set_style_border_width(panel, 2, 0);
     lv_obj_set_style_bg_color(panel, lv_color_hex(0x14200f), 0);
     s_status = lv_label_create(panel);
+    lv_obj_set_style_text_font(s_status, &app_font_16, 0);
     lv_obj_center(s_status);
     lv_obj_set_style_text_color(s_status, lv_color_hex(HUD_GREEN), 0);
-    lv_label_set_text(s_status, "LISTENING");
+    lv_label_set_text(s_status, "正在收听");
 
-    lv_obj_t *code = make_label(scr, 0, 164, 240, 16, lv_color_hex(HUD_GRAY),
+    lv_obj_t *code = make_label(scr, 0, 160, 240, 22, lv_color_hex(HUD_GRAY),
                                 LV_TEXT_ALIGN_CENTER);
-    lv_label_set_text(code, "PTT CH-06 // TCP 3333");
+    lv_label_set_text(code, "PTT CH-06 // 对讲中");
 
-    s_hint = make_label(scr, 0, 278, 240, 20, lv_color_hex(HUD_GRAY),
+    s_hint = make_label(scr, 0, 278, 240, 22, lv_color_hex(HUD_GRAY),
                         LV_TEXT_ALIGN_CENTER);
-    lv_label_set_text(s_hint, "HOLD OK TO TALK / DOUBLE OK LEAVE");
+    lv_label_set_text(s_hint, "按住确定键说话  双击挂断");
 
     screen_finish(scr);
     bsp_lvgl_unlock();
@@ -498,12 +513,12 @@ static void start_link(void)
     esp_err_t err = walkie_link_start((uint8_t)s_role);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "link start failed: %s", esp_err_to_name(err));
-        show_wait("Wi-Fi start failed, restart");
+        show_wait("Wi-Fi 启动失败");
         s_state = APP_WAIT;
         return;
     }
     s_state = APP_WAIT;
-    show_wait("Waiting for peer...");
+    show_wait("等待对方连接...");
 }
 
 // ---------- 链路事件 ----------
@@ -536,7 +551,7 @@ static void handle_link_event(const walkie_link_event_t *ev)
     case LINK_EV_LOST:
         set_audio_mode(AUDIO_IDLE);
         s_state = APP_WAIT;
-        show_wait("Connection lost");
+        show_wait("连接已断开");
         break;
     default:
         break;
@@ -580,7 +595,7 @@ static void handle_input(const input_event_t *in)
         if (in->ev == BSP_BTN_PRESS) {
             set_audio_mode(AUDIO_TX);
             if (bsp_lvgl_lock(250)) {
-                set_status("TALKING");
+                set_status("正在讲话");
                 if (s_status != NULL) {
                     lv_obj_set_style_text_color(s_status, lv_color_hex(HUD_RED), 0);
                 }
@@ -589,7 +604,7 @@ static void handle_input(const input_event_t *in)
         } else if (in->ev == BSP_BTN_RELEASE) {
             set_audio_mode(AUDIO_RX);
             if (bsp_lvgl_lock(250)) {
-                set_status("LISTENING");
+                set_status("正在收听");
                 if (s_status != NULL) {
                     lv_obj_set_style_text_color(s_status, lv_color_hex(HUD_GREEN), 0);
                 }

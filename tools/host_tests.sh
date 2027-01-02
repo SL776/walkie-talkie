@@ -10,4 +10,7 @@ echo "== walkie proto =="
 $CC $CFLAGS tests/test_walkie_proto.c main/walkie_proto.c -o /tmp/walkie_test_proto
 /tmp/walkie_test_proto
 
+echo "== glyph coverage =="
+python3 tools/check_glyphs.py
+
 echo "all host tests passed"
